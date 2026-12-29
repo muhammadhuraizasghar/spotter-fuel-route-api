@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fuel Route Planner</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; }
+  header { padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  header h1 { font-size: 18px; margin: 0 12px 0 0; }
+  input { padding: 8px; font-size: 14px; }
+  button { padding: 8px 16px; font-size: 14px; cursor: pointer; }
+  #summary { padding: 0 16px 12px; font-size: 14px; }
+  #map { height: calc(100vh - 150px); min-height: 420px; }
+  table { border-collapse: collapse; margin: 12px 16px; font-size: 14px; }
+  th, td { border: 1px solid #ccc; padding: 6px 10px; text-align: left; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Fuel Route Planner</h1>
+  <label>Start <input id="start" value="Chicago,IL"></label>
+  <label>Finish <input id="finish" value="Dallas,TX"></label>
+  <button id="go" type="button">Plan route</button>
+</header>
+<div id="summary">Enter a start and finish in the USA, then plan the route.</div>
+<div id="map"></div>
+<div id="stops"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map = L.map('map').setView([39.5, -98.35], 4);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+}).addTo(map);
+let layerGroup = L.layerGroup().addTo(map);
+
+async function plan() {
+  const start = document.getElementById('start').value;
+  const finish = document.getElementById('finish').value;
+  const summary = document.getElementById('summary');
+  summary.textContent = 'Planning...';
+  const res = await fetch('/api/route/?start=' + encodeURIComponent(start) +
+                          '&finish=' + encodeURIComponent(finish));
+  const data = await res.json();
+  if (!res.ok) { summary.textContent = 'Error: ' + (data.error || res.status); return; }
+
+  layerGroup.clearLayers();
+  const line = L.geoJSON(data.route, { style: { color: '#2563eb', weight: 4 } }).addTo(layerGroup);
+  L.marker([data.start.lat, data.start.lon]).addTo(layerGroup).bindPopup('Start: ' + data.start.input);
+  L.marker([data.finish.lat, data.finish.lon]).addTo(layerGroup).bindPopup('Finish: ' + data.finish.input);
+  data.fuel_stops.forEach(function (s) {
+    L.circleMarker([s.lat, s.lon], { radius: 7, color: '#b45309', fillColor: '#f59e0b', fillOpacity: 0.9 })
+      .addTo(layerGroup)
+      .bindPopup('<b>' + s.name + '</b><br>' + s.city + ', ' + s.state +
+                 '<br>Mile ' + s.mile + ' &middot; $' + s.price_per_gallon + '/gal' +
+                 '<br>' + s.gallons + ' gal = $' + s.cost);
+  });
+  map.fitBounds(line.getBounds());
+
+  summary.innerHTML = '<b>' + data.distance_miles + ' miles</b> &middot; ' +
+    data.duration_hours + ' hours driving &middot; ' + data.fuel_stops.length +
+    ' fuel stops &middot; ' + data.total_fuel_gallons + ' gallons &middot; ' +
+    '<b>total fuel cost $' + data.total_cost + '</b> &middot; ' +
+    '<a href="' + data.map_url + '" target="_blank" rel="noopener">Open in OpenStreetMap</a>';
+
+  let html = '<table><tr><th>Mile</th><th>Station</th><th>City</th><th>Price/gal</th><th>Gallons</th><th>Cost</th></tr>';
+  data.fuel_stops.forEach(function (s) {
+    html += '<tr><td>' + s.mile + '</td><td>' + s.name + '</td><td>' + s.city + ', ' + s.state +
+            '</td><td>$' + s.price_per_gallon + '</td><td>' + s.gallons + '</td><td>$' + s.cost + '</td></tr>';
+  });
+  document.getElementById('stops').innerHTML = html + '</table>';
+}
+document.getElementById('go').addEventListener('click', plan);
+plan();
+</script>
+</body>
+</html>
